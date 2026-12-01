@@ -41,3 +41,16 @@ source ~/.bash_profile
 ~/.local/bin/init-repos
 
 ```
+
+New repositories are cloned without checking out files, using Git's blobless
+partial clone. Existing repositories are unchanged unless `--refresh` or
+`--auto-fix` is used. To populate a new repository, run this from its directory:
+
+```
+git restore --source=HEAD --staged --worktree :/
+```
+
+Until then, Git may report the tracked files as deleted. Populate the repository
+before refreshing it. The restore command overwrites tracked files in the
+working tree. A server that does not support partial clones may still send all
+objects.

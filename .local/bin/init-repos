@@ -154,11 +154,7 @@ CloneRepos() {
         # Clone or update repository
         if [[ ! -d "$path" ]]; then
             echo -e "\033[0;36mCloning $clone_url\033[0m" >&2
-            # Prefer partial clone to keep initial download smaller without losing refs.
-            if ! git clone --filter=blob:none "$clone_url" "$path"; then
-                echo -e "\033[0;33mPartial clone unsupported, falling back to full clone for $repo_name\033[0m" >&2
-                git clone "$clone_url" "$path"
-            fi
+            git clone --filter=blob:none --no-checkout "$clone_url" "$path"
         else
             local recloned=false
             if [[ "$auto_fix" == "true" ]]; then
@@ -167,7 +163,7 @@ CloneRepos() {
                     popd > /dev/null
                     echo -e "\033[0;33mAuto-fix failed for $repo_name, removing and re-cloning\033[0m" >&2
                     rm -rf "$path"
-                    git clone "$clone_url" "$path"
+                    git clone --filter=blob:none --no-checkout "$clone_url" "$path"
                     recloned=true
                 else
                     popd > /dev/null
