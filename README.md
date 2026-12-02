@@ -10,7 +10,8 @@ Open a WSL session and run this batch of commands
 ```
 sudo DEBIAN_FRONTEND=noninteractive apt-get update
 sudo DEBIAN_FRONTEND=noninteractive apt-get --assume-yes install git gh
-/usr/bin/gh auth login --hostname github.com --git-protocol https
+/usr/bin/gh auth login --hostname github.com --git-protocol https \
+  --scopes admin:enterprise,admin:org,admin:org_hook,admin:repo_hook,repo,workflow,write:packages,user:email
 /usr/bin/gh auth setup-git --hostname github.com
 
 alias dotfiles='/usr/bin/git --git-dir=$HOME/.cfg/ --work-tree=$HOME'
@@ -34,6 +35,9 @@ token environment variables in the current shell. If an old
 `~/.local/bin/gh` wrapper remains, move or remove it before running setup;
 it takes precedence over the Ubuntu CLI.
 
+During setup, Corepack downloads pnpm without a confirmation prompt. Later
+project-specific downloads can still prompt.
+
 The setup links `~/.aws` and `~/.kube` to the Windows profile directories.
 AWS profiles and SSO caches, and changes to kubeconfig, are shared. If either
 Linux path already exists and is not the corresponding link, setup stops.
@@ -54,8 +58,14 @@ To apply the setting after installation:
 
 `init-os.sh` also runs `update-os`. The updater installs the latest stable
 Python with uv, plus the Renovate and Argo CD CLIs. Run
-`~/.local/bin/update-os` to update them later. uv installs `python` and
+`~/.local/bin/update-os` to update them later. It also runs `init-repos`:
+this creates missing repository clones and updates the VS Code project list.
+If GitHub authentication is unavailable, `init-repos` prompts you to sign in
+and requests the scopes shown above. It does not change an existing login.
+uv installs `python` and
 `python3` in `~/.local/bin`; it does not replace Ubuntu's system Python.
+The updater enables uv's experimental default-Python feature and installs
+the Ubuntu ICU runtime required by PowerShell.
 The latest Python release must be available in uv's Python downloads.
 The PostgreSQL APT repository supplies the latest stable client, including
 new major versions when you run `update-os`.
@@ -68,6 +78,8 @@ Open a new shell to load them. To refresh them without updating tools, run
 `~/.local/bin/setup-completions` and open a new shell. Bash also uses
 `bash-completion` and completions installed by packages. PowerShell uses
 `posh-git` for Git completion and native completion for AWS and pip.
+The updater installs its required PowerShell modules from PSGallery and updates
+installed modules from their recorded repositories.
 No native completions are configured for Renovate or Yarn. Pulumi and npm
 provide Bash completion but not PowerShell completion. Other tools without
 native PowerShell completion use the shell's standard completion behavior.
@@ -77,11 +89,9 @@ Only Rob should run this.  This is to update the repo.
 dotfiles push --set-upstream origin main
 ```
 
-When that is complete, run this batch of commands
+After setup, refresh the token environment variables:
 ```
 source ~/.bash_profile
-~/.local/bin/init-repos
-
 ```
 
 New repositories are cloned without checking out files, using Git's blobless

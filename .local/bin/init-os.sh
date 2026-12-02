@@ -286,7 +286,7 @@ echo -e "\e[1;36mInstall kubectl apt repository\e[0m"
 # pkgs.k8s.io uses versioned channels; pin to the current stable minor
 KUBE_STABLE=$(curl -fsSL https://dl.k8s.io/release/stable.txt)
 KUBE_MINOR=$(echo "$KUBE_STABLE" | sed -E 's/^v([0-9]+\.[0-9]+).*/\1/')
-curl -fsSL "https://pkgs.k8s.io/core:/stable:/v${KUBE_MINOR}/deb/Release.key" | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+curl -fsSL "https://pkgs.k8s.io/core:/stable:/v${KUBE_MINOR}/deb/Release.key" | sudo gpg --batch --yes --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
 sudo chmod 644 /etc/apt/keyrings/kubernetes-apt-keyring.gpg
 echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v${KUBE_MINOR}/deb/ /" | sudo tee /etc/apt/sources.list.d/kubernetes.list > /dev/null
 
@@ -303,9 +303,12 @@ sudo npm install -g corepack
 corepack enable yarn
 corepack enable pnpm
 
-pnpm config set "//npm.pkg.github.com/:_authToken" '${NODE_AUTH_TOKEN}'
-pnpm config set "@acceleratelearning:registry" "https://npm.pkg.github.com"
-pnpm config set "registry" "https://registry.npmjs.org/"
+(
+  export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+  pnpm config set "//npm.pkg.github.com/:_authToken" '${NODE_AUTH_TOKEN}'
+  pnpm config set "@acceleratelearning:registry" "https://npm.pkg.github.com"
+  pnpm config set "registry" "https://registry.npmjs.org/"
+)
 
 
 
@@ -364,4 +367,4 @@ EOF
 echo ''
 echo -e "\e[1;32m------\e[0m"
 echo -e "\e[1;32mOS Initialization Complete\e[0m"
-echo "Run 'gh auth login --hostname github.com' in WSL, then source ~/.bash_profile."
+echo "Run 'source ~/.bash_profile' to refresh package-manager credentials."

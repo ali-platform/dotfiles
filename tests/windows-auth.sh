@@ -41,20 +41,56 @@ test -z "$(git -C "$tmp/clone" status --porcelain)"
 
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >> "$MOCK_GH_LOG"
 case "$1 $2" in
-  'auth token') exit "${MOCK_GH_AUTH_STATUS:-0}" ;;
+  'auth status') test -f "$MOCK_GH_AUTH_FILE" ;;
+  'auth login')
+    if [ "${MOCK_GH_LOGIN_STATUS:-0}" != 0 ]; then exit "$MOCK_GH_LOGIN_STATUS"; fi
+    if [ "${MOCK_GH_LOGIN_NO_AUTH:-0}" != 1 ]; then touch "$MOCK_GH_AUTH_FILE"; fi
+    ;;
   'repo list') echo '[]' ;;
   *) exit 1 ;;
 esac
 EOF
 chmod +x "$tmp/bin/gh"
-if MOCK_GH_AUTH_STATUS=1 "$repo/.local/bin/init-repos" >"$tmp/output" 2>"$tmp/error"; then
-  echo "Expected missing GitHub authentication to block repository setup" >&2
+export MOCK_GH_LOG="$tmp/gh.log" MOCK_GH_AUTH_FILE="$tmp/gh-authenticated"
+touch "$MOCK_GH_AUTH_FILE"
+"$repo/.local/bin/init-repos" >"$tmp/output" 2>"$tmp/error"
+if grep -q '^auth login' "$MOCK_GH_LOG"; then
+  echo "An authenticated GitHub session was unnecessarily reauthenticated" >&2
   exit 1
 fi
-grep -q 'GitHub authentication is unavailable' "$tmp/error"
-"$repo/.local/bin/init-repos" >"$tmp/output" 2>"$tmp/error"
 test -f "$USERPROFILE/AppData/Roaming/Code/User/globalStorage/alefragnani.project-manager/projects.json"
+
+rm "$MOCK_GH_AUTH_FILE"
+: > "$MOCK_GH_LOG"
+"$repo/.local/bin/init-repos" >"$tmp/output" 2>"$tmp/error"
+grep -Fx 'auth login --hostname github.com --git-protocol https --scopes admin:enterprise,admin:org,admin:org_hook,admin:repo_hook,repo,workflow,write:packages,user:email' "$MOCK_GH_LOG" >/dev/null
+test "$(grep -c '^auth status' "$MOCK_GH_LOG")" -eq 2
+grep -q '^repo list' "$MOCK_GH_LOG"
+
+rm "$MOCK_GH_AUTH_FILE"
+: > "$MOCK_GH_LOG"
+if MOCK_GH_LOGIN_STATUS=1 "$repo/.local/bin/init-repos" >"$tmp/output" 2>"$tmp/error"; then
+  echo "Expected failed GitHub login to block repository setup" >&2
+  exit 1
+fi
+grep -q 'GitHub login failed' "$tmp/error"
+if grep -q '^repo list' "$MOCK_GH_LOG"; then
+  echo "Repositories were listed after a failed GitHub login" >&2
+  exit 1
+fi
+
+: > "$MOCK_GH_LOG"
+if MOCK_GH_LOGIN_NO_AUTH=1 "$repo/.local/bin/init-repos" >"$tmp/output" 2>"$tmp/error"; then
+  echo "Expected an unsuccessful GitHub login to block repository setup" >&2
+  exit 1
+fi
+grep -q 'GitHub authentication is still unavailable' "$tmp/error"
+if grep -q '^repo list' "$MOCK_GH_LOG"; then
+  echo "Repositories were listed without GitHub authentication" >&2
+  exit 1
+fi
 rm "$tmp/bin/gh"
 
 mkdir -p "$HOME/.aws"

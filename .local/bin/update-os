@@ -50,7 +50,7 @@ python_releases=$(curl -fsSL https://www.python.org/api/v2/downloads/release/)
 python_version=$(printf '%s\n' "$python_releases" |
   jq -er '[.[] | select(.is_published and (.name | test("^Python 3\\.[0-9]+\\.[0-9]+$"))) |
     .name | ltrimstr("Python ") | split(".") | map(tonumber)] | max | join(".")')
-UV_PYTHON_BIN_DIR="$HOME/.local/bin" "$HOME/.local/bin/uv" python install --no-config --default "$python_version"
+UV_PYTHON_BIN_DIR="$HOME/.local/bin" "$HOME/.local/bin/uv" python install --no-config --preview-features python-install-default --default "$python_version"
 for python_command in python python3; do
   installed_version=$("$HOME/.local/bin/$python_command" -c 'import platform; print(platform.python_version())') || {
     echo "Unable to run $HOME/.local/bin/$python_command" >&2
@@ -212,8 +212,16 @@ rm /tmp/kustomize.tar.gz
 echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mInstalling PowerShell from download\e[0m"
+icu_dependencies=$(apt-cache depends libicu-dev)
+icu_package=$(printf '%s\n' "$icu_dependencies" | sed -n 's/^  Depends: \(libicu[0-9][0-9]*\)$/\1/p')
+if [[ ! "$icu_package" =~ ^libicu[0-9]+$ ]]; then
+    echo "Unable to determine the Ubuntu ICU runtime package required by PowerShell." >&2
+    exit 1
+fi
+sudo DEBIAN_FRONTEND=noninteractive apt-get -yq install "$icu_package"
 available_version="7.7.0"
 installed_version=$(pwsh --version 2>/dev/null | grep -oP '(\d+\.)+\d+') || true
+powershell_updated=false
 if [ "$available_version" != "$installed_version" ]; then
     # Powershell downloads don't follow linux arch naming conventions
     if [ "$arch" == "arm64" ]; then
@@ -230,46 +238,69 @@ if [ "$available_version" != "$installed_version" ]; then
     mkdir -p ~/.local/share/PSResourceGet
     rm /tmp/powershell.tar.gz
 
-    installed_version=$(pwsh --version 2>/dev/null | grep -oP '(\d+\.)+\d+' || true)
+    if ! powershell_version=$(pwsh --version); then
+        echo "PowerShell could not start after installation." >&2
+        exit 1
+    fi
+    installed_version=$(printf '%s\n' "$powershell_version" | grep -oP '(\d+\.)+\d+' || true)
     if [ "$installed_version" != "$available_version" ]; then
         echo "PowerShell installation failed: expected $available_version, found ${installed_version:-not installed}" >&2
         exit 1
     fi
+    powershell_updated=true
+fi
 
-sudo pwsh -NoProfile -Command - <<'EOF'
-Write-Host "PowerShell updated to version $($PSVersionTable.PSVersion)" -ForegroundColor Green
-Set-PSResourceRepository -Name PSGallery -Trusted
-EOF
-
-
-pwsh -NoProfile -Command - <<'EOF'
-Install-PSResource AWS.Tools.Installer -Reinstall
-Install-AWSToolsModule AWS.Tools.SecurityToken,AWS.Tools.SSO,AWS.Tools.SSOOIDC,AWS.Tools.EC2,AWS.Tools.S3,AWS.Tools.SimpleNotificationService,AWS.Tools.SQS,AWS.Tools.DynamoDBv2 -CleanUp -Force
-
-Install-PSResource PSReadLine -Reinstall
-Install-PSResource Powershell-yaml -Reinstall
-Install-PSResource posh-git -Reinstall
-Install-PSResource PowerShellForGitHub -Reinstall
-Install-PSResource ImportExcel -Reinstall
-Install-PSResource Microsoft.Graph -Reinstall
-EOF
-
+missing_modules=$(pwsh -NoLogo -NoProfile -NonInteractive -Command '
+$ErrorActionPreference = "Stop"
+$modules = @(
+  "AWS.Tools.Installer", "AWS.Tools.SecurityToken", "AWS.Tools.SSO",
+  "AWS.Tools.SSOOIDC", "AWS.Tools.EC2", "AWS.Tools.S3",
+  "AWS.Tools.SimpleNotificationService", "AWS.Tools.SQS", "AWS.Tools.DynamoDBv2",
+  "PSReadLine", "Powershell-yaml", "posh-git", "PowerShellForGitHub",
+  "ImportExcel", "Microsoft.Graph"
+)
+$missing = @($modules | Where-Object { -not (Get-Module -ListAvailable -Name $_) })
+if ($missing.Count -gt 0) { Write-Output ($missing -join ", ") }
+')
+if [ "$powershell_updated" = true ] || [ -n "$missing_modules" ]; then
+    if [ -n "$missing_modules" ]; then
+        echo "Installing missing PowerShell modules: $missing_modules"
+    fi
+   pwsh -NoLogo -NoProfile -NonInteractive -Command '
+$ErrorActionPreference = "Stop"
+Write-Host "PowerShell version $($PSVersionTable.PSVersion)" -ForegroundColor Green
+Install-PSResource -Name AWS.Tools.Installer -Repository PSGallery -Scope CurrentUser -TrustRepository -Reinstall -ErrorAction Stop
+Install-AWSToolsModule AWS.Tools.SecurityToken,AWS.Tools.SSO,AWS.Tools.SSOOIDC,AWS.Tools.EC2,AWS.Tools.S3,AWS.Tools.SimpleNotificationService,AWS.Tools.SQS,AWS.Tools.DynamoDBv2 -Scope CurrentUser -CleanUp -Force -ErrorAction Stop
+Install-PSResource -Name PSReadLine,Powershell-yaml,posh-git,PowerShellForGitHub,ImportExcel,Microsoft.Graph -Repository PSGallery -Scope CurrentUser -TrustRepository -Reinstall -ErrorAction Stop
+'
 fi
 
 echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mUpdating PowerShell Modules\e[0m"
 
-pwsh -NoLogo -NoProfile -NonInteractive -Command \
-  'if (-not (Get-Module -ListAvailable -Name posh-git)) { Install-PSResource -Name posh-git -Scope CurrentUser -TrustRepository -ErrorAction Stop }'
-pwsh -NoProfile -Command - <<'EOF'
-Get-InstalledPSResource -ErrorAction:SilentlyContinue | ?{ $_.Name -ne 'Microsoft.PowerShell.PSResourceGet' } | %{ $_.Name } | Sort-Object | Get-Unique | %{ Update-PSResource $_ }
-EOF
+pwsh -NoLogo -NoProfile -NonInteractive -Command '
+$ErrorActionPreference = "Stop"
+Get-InstalledPSResource -ErrorAction Stop |
+  Where-Object { $_.Name -ne "Microsoft.PowerShell.PSResourceGet" } |
+  Sort-Object Name -Unique |
+  ForEach-Object {
+    if (-not $_.Repository) { throw "No repository recorded for PowerShell module $($_.Name)." }
+    $params = @{ Name = $_.Name; Repository = $_.Repository; ErrorAction = "Stop" }
+    if ($_.Repository -eq "PSGallery") { $params.TrustRepository = $true }
+    Update-PSResource @params
+  }
+'
 
 echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mUpdating command completions\e[0m"
 "$HOME/.local/bin/setup-completions"
+
+echo ''
+echo -e "\e[1;36m------\e[0m"
+echo -e "\e[1;36mInitializing repositories\e[0m"
+"$HOME/.local/bin/init-repos"
 
 echo ''
 echo -e "\e[1;32m------\e[0m"

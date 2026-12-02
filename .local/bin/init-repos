@@ -221,9 +221,21 @@ CloneOrgRepos() {
 }
 
 # Check GitHub authentication
-if ! gh auth token --hostname github.com > /dev/null; then
-    echo "GitHub authentication is unavailable. Run gh auth login in WSL." >&2
+if ! command -v gh > /dev/null 2>&1; then
+    echo "GitHub CLI is not installed." >&2
     exit 1
+fi
+if ! gh auth status --active --hostname github.com; then
+    echo "GitHub authentication is unavailable. Starting login." >&2
+    if ! gh auth login --hostname github.com --git-protocol https \
+        --scopes admin:enterprise,admin:org,admin:org_hook,admin:repo_hook,repo,workflow,write:packages,user:email; then
+        echo "GitHub login failed; repository initialization stopped." >&2
+        exit 1
+    fi
+    if ! gh auth status --active --hostname github.com; then
+        echo "GitHub authentication is still unavailable; repository initialization stopped." >&2
+        exit 1
+    fi
 fi
 
 # Initialize project items array
