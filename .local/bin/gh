@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -e
+
+if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ]; then
+  exec /usr/bin/gh "$@"
+fi
+
+if ! command -v powershell.exe >/dev/null 2>&1; then
+  echo "Windows PowerShell is unavailable; cannot use the Windows GitHub login." >&2
+  exit 1
+fi
+
+if ! token=$(powershell.exe -NoProfile -NonInteractive -Command '
+  $ErrorActionPreference = "Stop"
+  & gh.exe auth token --hostname github.com
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+'); then
+  echo "Cannot read the Windows GitHub CLI login. Run gh auth login in Windows." >&2
+  exit 1
+fi
+token=${token//$'\r'/}
+if [ -z "$token" ]; then
+  echo "The Windows GitHub CLI returned an empty token." >&2
+  exit 1
+fi
+
+export GH_TOKEN="$token"
+unset token
+exec /usr/bin/gh "$@"

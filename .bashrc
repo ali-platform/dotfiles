@@ -8,6 +8,16 @@ case $- in
       *) return;;
 esac
 
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) PATH="$HOME/.local/bin:$PATH" ;;
+esac
+case ":$PATH:" in
+    *":$HOME/.pulumi/bin:"*) ;;
+    *) PATH="$HOME/.pulumi/bin:$PATH" ;;
+esac
+export PATH
+
 # don't put duplicate lines or lines starting with space in the history.
 # See bash(1) for more options
 HISTCONTROL=ignoreboth
@@ -115,6 +125,20 @@ if ! shopt -oq posix; then
     . /etc/bash_completion
   fi
 fi
+
+completion_dir="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/completions/bash"
+for completion_tool in kubectl helm argocd kustomize yq k6 pulumi gh npm pnpm uv uvx pip pip3; do
+  if command -v "$completion_tool" >/dev/null 2>&1 && [ -r "$completion_dir/$completion_tool" ]; then
+    . "$completion_dir/$completion_tool"
+  fi
+done
+if declare -F __start_kubectl >/dev/null; then
+  complete -o default -F __start_kubectl k
+fi
+if command -v aws_completer >/dev/null 2>&1; then
+  complete -C "$(command -v aws_completer)" aws
+fi
+unset completion_dir completion_tool
 
 
 # https://github.com/albertony/npiperelay#connect-to-windows-ssh-agent

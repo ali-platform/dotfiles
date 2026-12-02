@@ -3,6 +3,10 @@ if ([Environment]::GetCommandLineArgs().Length -gt 1) {
   return
 }
 
+if (Get-Module -ListAvailable -Name posh-git) {
+  Import-Module posh-git
+}
+
 oh-my-posh init pwsh --config $HOME/.config/oh-my-posh/my-posh.json -s | Invoke-Expression
 
 Import-Module PSReadLine
@@ -12,3 +16,5 @@ Set-PSReadLineKeyHandler -Key UpArrow -Function HistorySearchBackward
 Set-PSReadLineKeyHandler -Key DownArrow -Function HistorySearchForward
 Set-PSReadLineOption -HistorySearchCursorMovesToEnd
 Set-PSReadLineOption -EditMode Emacs
+
+. "$HOME/.config/powershell/completions.ps1"

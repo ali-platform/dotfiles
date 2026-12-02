@@ -70,14 +70,13 @@ if ! grep -q "\[profile $AWS_PROFILE\]" ~/.aws/config; then
 fi
 
 echo -e "\033[0;36mUsing AWS account $AWS_PROFILE\033[0m"
-MIN_LEFT=60
-
 # Pick date command (gdate on macOS with coreutils)
 DATEBIN="date"
 if command -v gdate >/dev/null 2>&1; then DATEBIN="gdate"; fi
 
 EXP_JSON="$(aws configure export-credentials --profile "$AWS_PROFILE" --format process 2>/dev/null || true)"
 EXP_ISO="$(printf '%s' "$EXP_JSON" | jq -r '.Expiration // empty')"
+unset EXP_JSON
 
 REMAIN_SECS=-1
 if [ -n "$EXP_ISO" ]; then
@@ -88,11 +87,10 @@ if [ -n "$EXP_ISO" ]; then
     fi
 fi
 
-REQUIRED_SECS=$(( MIN_LEFT * 60 ))
 NEED_LOGIN=0
 
 # Expiration-only check
-if (( REMAIN_SECS < 0 )) || (( REMAIN_SECS < REQUIRED_SECS )); then
+if (( REMAIN_SECS <= 0 )); then
     NEED_LOGIN=1
 fi
 
@@ -100,21 +98,16 @@ if (( NEED_LOGIN == 0 )); then
     REMAIN_MIN=$(( REMAIN_SECS / 60 ))
     echo "OK: ${REMAIN_MIN} minutes left (expires at ${EXP_ISO})."
 else
-    if (( REMAIN_SECS > 0 )); then
-        REMAIN_MIN=$(( REMAIN_SECS / 60 ))
-        echo "NOT OK: only ${REMAIN_MIN} minutes left (expires at ${EXP_ISO})." >&2
-    else
-        echo "NOT OK: credentials missing/expired/invalid (expires at ${EXP_ISO:-unknown})." >&2
-    fi
+    echo "NOT OK: credentials missing/expired/invalid (expires at ${EXP_ISO:-unknown})." >&2
     echo -e "\033[0;36mAuthenticating with SSO\033[0m"
-    aws sso login --profile "$AWS_PROFILE"
+    aws sso login --profile "$AWS_PROFILE" || return 1
 fi
 
-CLUSTER=$(aws eks list-clusters --query clusters[0] --output text)
-if [[ "$CLUSTER" != "None" ]]
+CLUSTER=$(aws eks list-clusters --profile "$AWS_PROFILE" --query clusters[0] --output text) || return 1
+if [[ -n "$CLUSTER" && "$CLUSTER" != "None" ]]
 then
     echo -e "\033[0;36mAuthenticating to the $CLUSTER kubernetes cluster\033[0m"
-    aws eks update-kubeconfig --region us-east-2 --name $CLUSTER --alias $CLUSTER
+    aws eks update-kubeconfig --profile "$AWS_PROFILE" --region us-east-2 --name "$CLUSTER" --alias "$CLUSTER" || return 1
 fi
 
 # Select Pulumi stack if a stack-specific config file exists

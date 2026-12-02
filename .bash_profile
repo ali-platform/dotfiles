@@ -1,11 +1,12 @@
 # .bash_profile
+# User specific environment and startup programs
+export PATH="$HOME/.local/bin:$HOME/.pulumi/bin:/usr/local/bin:./node_modules/.bin:$PATH"
+
 # Get the aliases and functions
 if [ -f ~/.bashrc ]; then
         . ~/.bashrc
 fi
 
-# User specific environment and startup programs
-export PATH="$HOME/.local/bin:$HOME/.pulumi/bin:/usr/local/bin:./node_modules/.bin:$PATH"
 export KUBECONFIG=$HOME/.kube/config
 
 export DOCKER_BUILDKIT=1
@@ -51,12 +52,6 @@ if [[ -n $PS1 ]]; then
 
   # eval "$(oh-my-posh init bash --config ~/.config/oh-my-posh/my-posh.json)"
 fi
-
-# Use bash-completion, if available
-[[ $PS1 && -f /usr/share/bash-completion/bash_completion ]] && source /usr/share/bash-completion/bash_completion
-[[ $PS1 && -f /usr/share/bash-completion/completions/git ]] && source /usr/share/bash-completion/completions/git
-complete -F __start_kubectl k
-complete -C aws_completer aws
 
 # Configure nvm
 # export NVM_DIR="$HOME/.nvm"

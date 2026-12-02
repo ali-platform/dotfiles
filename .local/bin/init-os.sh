@@ -3,6 +3,38 @@
 #!/bin/bash
 set -e
 
+if [ -r /etc/os-release ]; then
+  . /etc/os-release
+fi
+
+UBUNTU_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME:-$(lsb_release -cs 2>/dev/null || true)}}"
+
+# Repositories that do not publish for Resolute Raccoon can use Noble's packages.
+# This also keeps the script working for future Ubuntu releases.
+case "$UBUNTU_CODENAME" in
+  noble|jammy|focal)
+    COMPATIBLE_APT_CODENAME="$UBUNTU_CODENAME"
+    ;;
+  *)
+    COMPATIBLE_APT_CODENAME=noble
+    ;;
+esac
+
+if [ -z "${USERPROFILE:-}" ] || [ ! -d "$USERPROFILE" ]; then
+  echo "USERPROFILE must point to the Windows profile directory accessible from WSL." >&2
+  exit 1
+fi
+
+for shared_dir in .aws .kube; do
+  local_dir="$HOME/$shared_dir"
+  windows_dir="$USERPROFILE/$shared_dir"
+  if { [ -e "$local_dir" ] || [ -L "$local_dir" ]; } &&
+     ! { [ -L "$local_dir" ] && [ "$local_dir" -ef "$windows_dir" ]; }; then
+    echo "$local_dir already exists and is not linked to $windows_dir. Move it aside before running setup." >&2
+    exit 1
+  fi
+done
+
 # Set correct permissions for mount Windows drive
 sudo tee /etc/wsl.conf > /dev/null <<'EOF'
 [boot]
@@ -96,7 +128,13 @@ echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mAdding PPA for WSLU \e[0m"
 # wslu has no 26.04 (resolute) release yet; add the PPA, then pin it to the latest supported LTS
 sudo add-apt-repository -y --no-update ppa:wslutilities/wslu
-sudo sed -i "s/^Suites: $(lsb_release -cs)$/Suites: noble/" /etc/apt/sources.list.d/wslutilities-ubuntu-wslu-*.sources
+for wslu_source in /etc/apt/sources.list.d/wslutilities-ubuntu-wslu-*.sources; do
+  if [ ! -f "$wslu_source" ]; then
+    echo "WSLU PPA source file not found; cannot configure the repository." >&2
+    exit 1
+  fi
+  sudo sed -i "s/^Suites: .*$/Suites: ${COMPATIBLE_APT_CODENAME}/" "$wslu_source"
+done
 
 echo ''
 echo -e "\e[1;36m------\e[0m"
@@ -128,7 +166,7 @@ echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mInstall Azure CLI software repository \e[0m"
 # Azure CLI has no 26.04 (resolute) repo yet; pin to the latest supported LTS
-AZ_DIST=noble
+AZ_DIST="$COMPATIBLE_APT_CODENAME"
 echo "Types: deb
 URIs: https://packages.microsoft.com/repos/azure-cli/
 Suites: ${AZ_DIST}
@@ -152,15 +190,10 @@ echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.i
 
 echo ''
 echo -e "\e[1;36m------\e[0m"
-echo -e "\e[1;36mInstall dotnet PPA\e[0m"
-sudo add-apt-repository ppa:dotnet/backports --yes
-
-
-
-echo ''
-echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mInstall python deadsnakes PPA\e[0m"
-sudo add-apt-repository -y ppa:deadsnakes/ppa
+if [ "$UBUNTU_CODENAME" != "resolute" ]; then
+  sudo add-apt-repository -y ppa:deadsnakes/ppa
+fi
 
 
 echo ''
@@ -168,7 +201,7 @@ echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mInstall Hashicorp GPG keys\e[0m"
 sudo rm -rf /usr/share/keyrings/hashicorp-archive-keyring.gpg
 curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
-echo "deb [arch=amd64 signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com ${COMPATIBLE_APT_CODENAME} main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
 
 
 echo ''
@@ -176,7 +209,11 @@ echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mInstall PostgreSQL GPG keys\e[0m"
 sudo rm -rf /usr/share/keyrings/postgresql-archive-keyring.gpg
 curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql-archive-keyring.gpg
-echo "deb [signed-by=/usr/share/keyrings/postgresql-archive-keyring.gpg] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+PGDG_CODENAME="$COMPATIBLE_APT_CODENAME"
+if [ "$UBUNTU_CODENAME" = "resolute" ]; then
+  PGDG_CODENAME="$UBUNTU_CODENAME"
+fi
+echo "deb [signed-by=/usr/share/keyrings/postgresql-archive-keyring.gpg] https://apt.postgresql.org/pub/repos/apt ${PGDG_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
 
 
 echo ''
@@ -188,7 +225,6 @@ echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mInstalling common tools via apt\e[0m"
 sudo DEBIAN_FRONTEND=noninteractive apt-get -yq install \
-  dotnet-sdk-10.0 \
   python3.14 \
   python3.14-venv \
   python3-pip \
@@ -196,11 +232,17 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get -yq install \
   virtualenv \
   wslu \
   gh \
-  packer \
   nodejs \
   azure-cli \
-  postgresql-client-17 \
+  postgresql-client \
   mysql-client
+
+for clipboard_tool in /usr/bin/wslclip /usr/bin/xclip; do
+  if [ ! -x "$clipboard_tool" ]; then
+    echo "Clipboard utility is missing: $clipboard_tool" >&2
+    exit 1
+  fi
+done
 
 echo ''
 echo -e "\e[1;36m------\e[0m"
@@ -264,11 +306,20 @@ pnpm config set "registry" "https://registry.npmjs.org/"
 echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mCreate symlinks to Windows host\e[0m"
-rm -rf ~/.aws
-ln -sf "$USERPROFILE/.aws" "$HOME/.aws"
-rm -rf ~/.kube
-mkdir -p "$USERPROFILE/.kube"
-ln -sf "$USERPROFILE/.kube" "$HOME/.kube"
+for shared_dir in .aws .kube; do
+  mkdir -p "$USERPROFILE/$shared_dir"
+  if [ ! -L "$HOME/$shared_dir" ]; then
+    ln -sT "$USERPROFILE/$shared_dir" "$HOME/$shared_dir"
+  fi
+  if [ ! "$HOME/$shared_dir" -ef "$USERPROFILE/$shared_dir" ]; then
+    echo "$HOME/$shared_dir does not link to $USERPROFILE/$shared_dir." >&2
+    exit 1
+  fi
+done
+for github_host in github.com gist.github.com; do
+  git config --global --replace-all "credential.https://$github_host.helper" ""
+  git config --global --add "credential.https://$github_host.helper" '!"$HOME/.local/bin/gh" auth git-credential'
+done
 mkdir -p ~/.ssh
 chmod 700 ~/.ssh
 ln -sf "$USERPROFILE/.ssh/config" "$HOME/.ssh/config"
@@ -276,14 +327,6 @@ ln -sf "$USERPROFILE/.ssh/id_ed25519" "$HOME/.ssh/id_ed25519"
 ln -sf "$USERPROFILE/.ssh/id_ed25519.pub" "$HOME/.ssh/id_ed25519.pub"
 ssh-keyscan github.com >> ~/.ssh/known_hosts
 chmod 600 ~/.ssh/known_hosts
-
-# echo ''
-# echo -e "\e[1;36m------\e[0m"
-# echo -e "\e[1;36mFix WSL Interop\e[0m
-# sudo sh -c 'echo :WSLInterop:M::MZ::/init:PF > /usr/lib/binfmt.d/WSLInterop.conf'
-# sudo systemctl unmask systemd-binfmt.service
-# sudo systemctl restart systemd-binfmt
-# sudo systemctl mask systemd-binfmt.service
 
 # Make sure user can run docker without sudo
 # Create docker group if it doesn't exist with gid 1001 (same as Windows Docker Desktop)

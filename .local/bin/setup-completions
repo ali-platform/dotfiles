@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -e
+
+export PATH="$HOME/.local/bin:$HOME/.pulumi/bin:/usr/local/bin:$PATH"
+completion_dir="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/completions"
+mkdir -p "$completion_dir/bash" "$completion_dir/powershell"
+
+generate_completion() {
+  local shell=$1 name=$2 target temp
+  shift 2
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "Skipping $shell completion for $name: $1 is not installed."
+    return
+  fi
+
+  target="$completion_dir/$shell/$name"
+  if [ "$shell" = powershell ]; then
+    target="$target.ps1"
+  fi
+  temp=$(mktemp "$completion_dir/$shell/.$name.XXXXXX")
+  if ! "$@" > "$temp"; then
+    rm -f "$temp"
+    echo "Failed to generate $shell completion for $name." >&2
+    return 1
+  fi
+  if [ ! -s "$temp" ]; then
+    rm -f "$temp"
+    echo "Empty $shell completion for $name." >&2
+    return 1
+  fi
+  if [ "$shell" = bash ] && ! bash -n "$temp"; then
+    rm -f "$temp"
+    echo "Invalid Bash completion for $name." >&2
+    return 1
+  fi
+  if [ "$shell" = powershell ] && command -v pwsh >/dev/null 2>&1 &&
+    ! COMPLETION_FILE="$temp" pwsh -NoLogo -NoProfile -NonInteractive -Command \
+      '$errors = $null; [System.Management.Automation.Language.Parser]::ParseFile($env:COMPLETION_FILE, [ref]$null, [ref]$errors) > $null; if ($errors) { $errors | Write-Error; exit 1 }'; then
+    rm -f "$temp"
+    echo "Invalid PowerShell completion for $name." >&2
+    return 1
+  fi
+  mv -f "$temp" "$target"
+}
+
+for tool in kubectl helm argocd kustomize yq k6; do
+  generate_completion bash "$tool" "$tool" completion bash
+  generate_completion powershell "$tool" "$tool" completion powershell
+done
+generate_completion bash pulumi pulumi gen-completion bash
+generate_completion bash gh /usr/bin/gh completion -s bash
+generate_completion powershell gh /usr/bin/gh completion -s powershell
+generate_completion bash npm npm completion
+generate_completion bash pnpm pnpm completion bash
+generate_completion powershell pnpm pnpm completion pwsh
+generate_completion bash uv uv generate-shell-completion bash
+generate_completion powershell uv uv generate-shell-completion powershell
+generate_completion bash uvx uvx --generate-shell-completion bash
+generate_completion powershell uvx uvx --generate-shell-completion powershell
+for tool in pip pip3; do
+  generate_completion bash "$tool" "$tool" completion --bash
+done
+
+echo "Command completions updated in $completion_dir."

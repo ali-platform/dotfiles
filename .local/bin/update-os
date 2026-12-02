@@ -14,6 +14,10 @@ echo -e "\e[1;36mUpgrade packages from apt\e[0m"
 sudo DEBIAN_FRONTEND=noninteractive apt-get --yes -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade
 echo ''
 
+echo ''
+echo -e "\e[1;36m------\e[0m"
+echo -e "\e[1;36mUpdate PostgreSQL client\e[0m"
+sudo DEBIAN_FRONTEND=noninteractive apt-get -yq install postgresql-client
 
 echo ''
 echo -e "\e[1;36m------\e[0m"
@@ -27,6 +31,61 @@ if [ "$arch" = "arm64" ]; then
   aws_arch="aarch64"
 else
   aws_arch="x86_64"
+fi
+
+echo ''
+echo -e "\e[1;36m------\e[0m"
+echo -e "\e[1;36mUpdating Python\e[0m"
+uv_installer=$(mktemp)
+if ! curl -fsSL https://astral.sh/uv/install.sh -o "$uv_installer"; then
+  rm -f "$uv_installer"
+  exit 1
+fi
+if ! UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh "$uv_installer"; then
+  rm -f "$uv_installer"
+  exit 1
+fi
+rm -f "$uv_installer"
+python_releases=$(curl -fsSL https://www.python.org/api/v2/downloads/release/)
+python_version=$(printf '%s\n' "$python_releases" |
+  jq -er '[.[] | select(.is_published and (.name | test("^Python 3\\.[0-9]+\\.[0-9]+$"))) |
+    .name | ltrimstr("Python ") | split(".") | map(tonumber)] | max | join(".")')
+UV_PYTHON_BIN_DIR="$HOME/.local/bin" "$HOME/.local/bin/uv" python install --no-config --default "$python_version"
+for python_command in python python3; do
+  installed_version=$("$HOME/.local/bin/$python_command" -c 'import platform; print(platform.python_version())') || {
+    echo "Unable to run $HOME/.local/bin/$python_command" >&2
+    exit 1
+  }
+  if [ "$installed_version" != "$python_version" ]; then
+    echo "$HOME/.local/bin/$python_command is $installed_version, expected $python_version" >&2
+    exit 1
+  fi
+done
+
+echo ''
+echo -e "\e[1;36m------\e[0m"
+echo -e "\e[1;36mUpdating Renovate CLI\e[0m"
+sudo npm install --global --engine-strict renovate@latest
+
+echo ''
+echo -e "\e[1;36m------\e[0m"
+echo -e "\e[1;36mUpdating Argo CD CLI\e[0m"
+case "$arch" in
+  amd64|arm64) ;;
+  *) echo "Unsupported architecture for Argo CD: $arch" >&2; exit 1 ;;
+esac
+argocd_release=$(curl -fsSL https://api.github.com/repos/argoproj/argo-cd/releases/latest)
+available_version=$(printf '%s\n' "$argocd_release" | jq -er '.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')
+installed_version=$(/usr/local/bin/argocd version --client --short 2>/dev/null) || true
+installed_version=${installed_version#argocd: }
+if [ "$available_version" != "${installed_version%%+*}" ]; then
+  argocd_download=$(mktemp)
+  if ! curl -fsSL "https://github.com/argoproj/argo-cd/releases/download/${available_version}/argocd-linux-${arch}" -o "$argocd_download"; then
+    rm -f "$argocd_download"
+    exit 1
+  fi
+  sudo install -m 0755 "$argocd_download" /usr/local/bin/argocd
+  rm -f "$argocd_download"
 fi
 
 # Drop legacy snap installs so apt/binary installs take precedence
@@ -48,17 +107,6 @@ if [ "$available_version" != "$installed_version" ]; then
   curl -fsSL "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${arch}" -o /tmp/yq
   sudo install -m 0755 /tmp/yq /usr/local/bin/yq
   rm -f /tmp/yq
-fi
-
-echo ''
-echo -e "\e[1;36m------\e[0m"
-echo -e "\e[1;36mUpdating yt-dlp\e[0m"
-available_version=$(curl -fsSL "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest" | jq -r .tag_name)
-installed_version=$(yt-dlp --version 2>/dev/null) || true
-if [ "$available_version" != "$installed_version" ]; then
-  curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" -o /tmp/yt-dlp
-  sudo install -m 0755 /tmp/yt-dlp /usr/local/bin/yt-dlp
-  rm -f /tmp/yt-dlp
 fi
 
 echo ''
@@ -164,7 +212,7 @@ rm /tmp/kustomize.tar.gz
 echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mInstalling PowerShell from download\e[0m"
-available_version=$(curl -s "https://api.github.com/repos/PowerShell/PowerShell/releases/latest" | jq -r .tag_name | sed 's/v//')
+available_version="7.7.0"
 installed_version=$(pwsh --version 2>/dev/null | grep -oP '(\d+\.)+\d+') || true
 if [ "$available_version" != "$installed_version" ]; then
     # Powershell downloads don't follow linux arch naming conventions
@@ -173,14 +221,20 @@ if [ "$available_version" != "$installed_version" ]; then
     else
         ps_arch="x64"
     fi
-    download_url=$(curl -s "https://api.github.com/repos/PowerShell/PowerShell/releases/latest" | jq -r ".assets[] | select(.name | test(\"linux-$ps_arch.tar\")) | .browser_download_url")
-    curl -L $download_url -o /tmp/powershell.tar.gz
+    download_url="https://github.com/PowerShell/PowerShell/releases/download/v${available_version}/powershell-${available_version}-linux-${ps_arch}.tar.gz"
+    curl -fsSL "$download_url" -o /tmp/powershell.tar.gz
     sudo mkdir -p /opt/microsoft/powershell/7
     sudo tar zxf /tmp/powershell.tar.gz -C /opt/microsoft/powershell/7
     sudo chmod +x /opt/microsoft/powershell/7/pwsh
     sudo ln -s --force /opt/microsoft/powershell/7/pwsh /usr/bin/pwsh
     mkdir -p ~/.local/share/PSResourceGet
     rm /tmp/powershell.tar.gz
+
+    installed_version=$(pwsh --version 2>/dev/null | grep -oP '(\d+\.)+\d+' || true)
+    if [ "$installed_version" != "$available_version" ]; then
+        echo "PowerShell installation failed: expected $available_version, found ${installed_version:-not installed}" >&2
+        exit 1
+    fi
 
 sudo pwsh -NoProfile -Command - <<'EOF'
 Write-Host "PowerShell updated to version $($PSVersionTable.PSVersion)" -ForegroundColor Green
@@ -205,9 +259,17 @@ fi
 echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mUpdating PowerShell Modules\e[0m"
+
+pwsh -NoLogo -NoProfile -NonInteractive -Command \
+  'if (-not (Get-Module -ListAvailable -Name posh-git)) { Install-PSResource -Name posh-git -Scope CurrentUser -TrustRepository -ErrorAction Stop }'
 pwsh -NoProfile -Command - <<'EOF'
 Get-InstalledPSResource -ErrorAction:SilentlyContinue | ?{ $_.Name -ne 'Microsoft.PowerShell.PSResourceGet' } | %{ $_.Name } | Sort-Object | Get-Unique | %{ Update-PSResource $_ }
 EOF
+
+echo ''
+echo -e "\e[1;36m------\e[0m"
+echo -e "\e[1;36mUpdating command completions\e[0m"
+"$HOME/.local/bin/setup-completions"
 
 echo ''
 echo -e "\e[1;32m------\e[0m"
