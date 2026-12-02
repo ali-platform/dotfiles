@@ -6,21 +6,38 @@ https://github.com/ali-platform/boxstarter
 Configure your AWS profiles and sign in with `aws sso login` in Windows.
 
 
-Open a WSL session and run this batch of commands
-```
+In Windows, sign in to GitHub with `gh.exe auth login`. The account must have
+access to `ali-platform/dotfiles`; authorize its token for the organization
+if required.
+
+Open a WSL session. Make sure `gh.exe` is on the WSL PATH, then run:
+
+```bash
 sudo DEBIAN_FRONTEND=noninteractive apt-get update
-sudo DEBIAN_FRONTEND=noninteractive apt-get --assume-yes install git gh
-/usr/bin/gh auth login --hostname github.com --git-protocol https \
-  --scopes admin:enterprise,admin:org,admin:org_hook,admin:repo_hook,repo,workflow,write:packages,user:email
-/usr/bin/gh auth setup-git --hostname github.com
+sudo DEBIAN_FRONTEND=noninteractive apt-get --assume-yes install git
 
+unset GH_TOKEN GITHUB_TOKEN
 alias dotfiles='/usr/bin/git --git-dir=$HOME/.cfg/ --work-tree=$HOME'
-git clone --bare "https://github.com/ali-platform/dotfiles.git" "$HOME/.cfg"
-dotfiles config --local status.showUntrackedFiles no
-dotfiles checkout -f main
-
-~/.local/bin/init-os.sh
+if git -c credential.helper= \
+  -c credential.https://github.com.helper= \
+  -c 'credential.https://github.com.helper=!f() {
+    test "$1" = get || return 0
+    token=$(gh.exe auth token --hostname github.com) || return 1
+    token=$(printf %s "$token" | tr -d "\r")
+    test -n "$token" || return 1
+    printf "username=x-access-token\npassword=%s\n" "$token"
+  }; f' \
+  clone --bare "https://github.com/ali-platform/dotfiles.git" "$HOME/.cfg"; then
+  dotfiles config --local status.showUntrackedFiles no &&
+    dotfiles checkout -f main &&
+    ~/.local/bin/init-os.sh
+fi
 ```
+
+The temporary Git credential helper gets the Windows token for the clone only.
+It does not save the token in Git configuration or export it to the shell.
+The `unset` command removes any existing `GH_TOKEN` and `GITHUB_TOKEN` from
+the current shell so they do not override the Linux GitHub CLI login.
 
 The setup installs the GitHub CLI from GitHub's APT repository. After setup,
 refresh the package-manager token environment variables in the current shell:
@@ -61,7 +78,9 @@ Python with uv, plus the Renovate and Argo CD CLIs. Run
 `~/.local/bin/update-os` to update them later. It also runs `init-repos`:
 this creates missing repository clones and updates the VS Code project list.
 If GitHub authentication is unavailable, `init-repos` prompts you to sign in
-and requests the scopes shown above. It does not change an existing login.
+and requests the scopes `admin:enterprise`, `admin:org`, `admin:org_hook`,
+`admin:repo_hook`, `repo`, `workflow`, `write:packages`, and `user:email`.
+It does not change an existing login.
 uv installs `python` and
 `python3` in `~/.local/bin`; it does not replace Ubuntu's system Python.
 The updater enables uv's experimental default-Python feature and installs
