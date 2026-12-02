@@ -220,11 +220,9 @@ CloneOrgRepos() {
     CloneRepos "$org" "$repos" "$refresh" "$auto_fix"
 }
 
-# Get GitHub profile
-if [[ -f "$HOME/.config/gh/hosts.yml" ]]; then
-    github_profile=$(grep -A 1 "github.com:" "$HOME/.config/gh/hosts.yml" | grep "user:" | awk '{print $2}')
-else
-    echo "Unable to locate GitHub user profile name, try gh auth login"
+# Check GitHub authentication
+if ! gh auth token --hostname github.com > /dev/null; then
+    echo "GitHub authentication is unavailable. Run gh auth login in WSL." >&2
     exit 1
 fi
 

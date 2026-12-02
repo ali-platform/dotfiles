@@ -3,42 +3,36 @@ Based on https://www.atlassian.com/git/tutorials/dotfiles
 First, follow the instructions for the Window Boxstarter scripts
 https://github.com/ali-platform/boxstarter
 
-Sign in to GitHub with `gh auth login` in Windows before setting up WSL.
 Configure your AWS profiles and sign in with `aws sso login` in Windows.
 
 
 Open a WSL session and run this batch of commands
 ```
-sudo DEBIAN_FRONTEND=noninteractive apt-get --assume-yes install socat
-
-mkdir -p ~/.ssh
-chmod 700 ~/.ssh
-ln -sf "$USERPROFILE/.ssh/config" "$HOME/.ssh/config"
-ln -sf "$USERPROFILE/.ssh/id_ed25519" "$HOME/.ssh/id_ed25519"
-ln -sf "$USERPROFILE/.ssh/id_ed25519.pub" "$HOME/.ssh/id_ed25519.pub"
-ssh-keyscan github.com >> ~/.ssh/known_hosts
-chmod 600 ~/.ssh/known_hosts
-
-export SSH_AUTH_SOCK=$HOME/.ssh/agent.sock
-rm -f $SSH_AUTH_SOCK
-( setsid socat UNIX-LISTEN:${SSH_AUTH_SOCK},fork EXEC:"npiperelay.exe -ei -s //./pipe/openssh-ssh-agent",nofork & ) >/dev/null 2>&1
+sudo DEBIAN_FRONTEND=noninteractive apt-get update
+sudo DEBIAN_FRONTEND=noninteractive apt-get --assume-yes install git gh
+/usr/bin/gh auth login --hostname github.com --git-protocol https
+/usr/bin/gh auth setup-git --hostname github.com
 
 alias dotfiles='/usr/bin/git --git-dir=$HOME/.cfg/ --work-tree=$HOME'
-git -c credential.helper= -c 'credential.helper=!gh.exe auth git-credential' \
-  clone --bare "https://github.com/ali-platform/dotfiles.git" "$HOME/.cfg"
+git clone --bare "https://github.com/ali-platform/dotfiles.git" "$HOME/.cfg"
 dotfiles config --local status.showUntrackedFiles no
 dotfiles checkout -f main
 
 ~/.local/bin/init-os.sh
 ```
 
-The WSL `gh` command uses the Windows GitHub CLI login. It reads a fresh
-token for each command; it does not copy the token into Linux GitHub CLI
-configuration. Explicit `GH_TOKEN` or `GITHUB_TOKEN` values take precedence.
-Git HTTPS authentication for GitHub and Gist uses the same login. Run
-`gh auth login` in Windows to change or renew that login.
+The setup installs the GitHub CLI from GitHub's APT repository. After setup,
+refresh the package-manager token environment variables in the current shell:
+
+```
+source ~/.bash_profile
+```
+
+Git HTTPS authentication for GitHub and Gist uses the WSL login.
 After a token change, run `source ~/.bash_profile` to refresh package-manager
-token environment variables in the current shell.
+token environment variables in the current shell. If an old
+`~/.local/bin/gh` wrapper remains, move or remove it before running setup;
+it takes precedence over the Ubuntu CLI.
 
 The setup links `~/.aws` and `~/.kube` to the Windows profile directories.
 AWS profiles and SSO caches, and changes to kubeconfig, are shared. If either
@@ -95,10 +89,10 @@ partial clone. Existing repositories are unchanged unless `--refresh` or
 `--auto-fix` is used. To populate a new repository, run this from its directory:
 
 ```
-git restore --source=HEAD --staged --worktree :/
+git populate
 ```
 
 Until then, Git may report the tracked files as deleted. Populate the repository
-before refreshing it. The restore command overwrites tracked files in the
-working tree. A server that does not support partial clones may still send all
-objects.
+before refreshing it. The alias restores the entire repository from `HEAD`,
+overwriting staged and working-tree changes. A server that does not support
+partial clones may still send all objects.

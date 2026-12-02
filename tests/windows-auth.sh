@@ -6,32 +6,56 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" USERPROFILE="$tmp/windows" PATH="$tmp/bin:/usr/bin:/bin"
 mkdir -p "$HOME/.local/bin" "$USERPROFILE" "$tmp/bin"
-ln -s "$repo/.local/bin/gh" "$HOME/.local/bin/gh"
+git config --global credential.helper '!exit 1'
+git config --global credential.https://github.com.helper '!"$HOME/.local/bin/gh" auth git-credential'
+github_commands=$(awk '
+  /^for github_host in github.com gist.github.com; do$/ { capture = 1 }
+  capture { print; if ($0 == "done") exit }
+' "$repo/.local/bin/init-os.sh")
+test -n "$github_commands"
+source /dev/stdin <<< "$github_commands"
+source /dev/stdin <<< "$github_commands"
+for host in github.com gist.github.com; do
+  credential=$(printf 'protocol=https\nhost=%s\n\n' "$host" |
+    GH_TOKEN=test-token git credential fill)
+  [[ "$credential" == *'password=test-token'* ]]
+done
 
-cat > "$tmp/bin/powershell.exe" <<'EOF'
+populate_command=$(grep -F "git config --global --replace-all alias.populate " "$repo/.local/bin/init-os.sh")
+test -n "$populate_command"
+source /dev/stdin <<< "$populate_command"
+source /dev/stdin <<< "$populate_command"
+git init -q "$tmp/source"
+mkdir -p "$tmp/source/subdir"
+printf 'root\n' > "$tmp/source/root.txt"
+printf 'nested\n' > "$tmp/source/subdir/nested.txt"
+git -C "$tmp/source" add .
+git -C "$tmp/source" -c user.name=Test -c user.email=test@example.com commit -qm initial
+git clone -q --no-checkout "file://$tmp/source" "$tmp/clone"
+test ! -e "$tmp/clone/root.txt"
+mkdir -p "$tmp/clone/subdir"
+git -C "$tmp/clone/subdir" populate
+test "$(cat "$tmp/clone/root.txt")" = root
+test "$(cat "$tmp/clone/subdir/nested.txt")" = nested
+test -z "$(git -C "$tmp/clone" status --porcelain)"
+
+cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-if [ "${MOCK_WINDOWS_GH_FAIL:-0}" = 1 ]; then exit 1; fi
-printf '%s\r\n' "$MOCK_WINDOWS_GH_TOKEN"
+case "$1 $2" in
+  'auth token') exit "${MOCK_GH_AUTH_STATUS:-0}" ;;
+  'repo list') echo '[]' ;;
+  *) exit 1 ;;
+esac
 EOF
-chmod +x "$tmp/bin/powershell.exe"
-
-export MOCK_WINDOWS_GH_TOKEN=first-token
-unset GH_TOKEN GITHUB_TOKEN
-test "$("$repo/.local/bin/gh" auth token)" = first-token
-export MOCK_WINDOWS_GH_TOKEN=second-token
-test "$("$repo/.local/bin/gh" auth token)" = second-token
-test "$(GH_TOKEN=explicit-token "$repo/.local/bin/gh" auth token)" = explicit-token
-if MOCK_WINDOWS_GH_FAIL=1 "$repo/.local/bin/gh" auth token >"$tmp/output" 2>"$tmp/error"; then
-  echo "Expected Windows GitHub authentication to fail" >&2
+chmod +x "$tmp/bin/gh"
+if MOCK_GH_AUTH_STATUS=1 "$repo/.local/bin/init-repos" >"$tmp/output" 2>"$tmp/error"; then
+  echo "Expected missing GitHub authentication to block repository setup" >&2
   exit 1
 fi
-test ! -s "$tmp/output"
-grep -q 'Cannot read the Windows GitHub CLI login' "$tmp/error"
-
-git config --global --replace-all credential.https://github.com.helper ''
-git config --global --add credential.https://github.com.helper '!"$HOME/.local/bin/gh" auth git-credential'
-credential=$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill)
-[[ "$credential" == *'password=second-token'* ]]
+grep -q 'GitHub authentication is unavailable' "$tmp/error"
+"$repo/.local/bin/init-repos" >"$tmp/output" 2>"$tmp/error"
+test -f "$USERPROFILE/AppData/Roaming/Code/User/globalStorage/alefragnani.project-manager/projects.json"
+rm "$tmp/bin/gh"
 
 mkdir -p "$HOME/.aws"
 printf '[profile test-profile]\n' > "$HOME/.aws/config"
@@ -92,6 +116,14 @@ source /dev/stdin <<< "$link_commands"
 source /dev/stdin <<< "$link_commands"
 test -L "$HOME/.aws" && test "$HOME/.aws" -ef "$USERPROFILE/.aws"
 test -L "$HOME/.kube" && test "$HOME/.kube" -ef "$USERPROFILE/.kube"
+touch "$HOME/.local/bin/gh"
+if "$repo/.local/bin/init-os.sh" >"$tmp/output" 2>"$tmp/error"; then
+  echo "Expected a local gh wrapper to block setup" >&2
+  exit 1
+fi
+grep -q 'shadows the Ubuntu GitHub CLI' "$tmp/error"
+test -f "$HOME/.local/bin/gh"
+rm "$HOME/.local/bin/gh"
 cat > "$tmp/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
 exit 42

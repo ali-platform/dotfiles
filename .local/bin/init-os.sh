@@ -35,6 +35,11 @@ for shared_dir in .aws .kube; do
   fi
 done
 
+if [ -e "$HOME/.local/bin/gh" ] || [ -L "$HOME/.local/bin/gh" ]; then
+  echo "$HOME/.local/bin/gh shadows the Ubuntu GitHub CLI. Move or remove it before running setup." >&2
+  exit 1
+fi
+
 # Set correct permissions for mount Windows drive
 sudo tee /etc/wsl.conf > /dev/null <<'EOF'
 [boot]
@@ -149,7 +154,8 @@ curl -fsSL https://deb.nodesource.com/setup_current.x | sudo bash -s
 echo ''
 echo -e "\e[1;36m------\e[0m"
 echo -e "\e[1;36mAdding GitHub package source \e[0m"
-wget -qO- https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null
+sudo mkdir -p /etc/apt/keyrings
+(set -o pipefail; curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null)
 sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
 
@@ -318,8 +324,9 @@ for shared_dir in .aws .kube; do
 done
 for github_host in github.com gist.github.com; do
   git config --global --replace-all "credential.https://$github_host.helper" ""
-  git config --global --add "credential.https://$github_host.helper" '!"$HOME/.local/bin/gh" auth git-credential'
+  git config --global --add "credential.https://$github_host.helper" '!/usr/bin/gh auth git-credential'
 done
+git config --global --replace-all alias.populate 'restore --source=HEAD --staged --worktree :/'
 mkdir -p ~/.ssh
 chmod 700 ~/.ssh
 ln -sf "$USERPROFILE/.ssh/config" "$HOME/.ssh/config"
@@ -357,3 +364,4 @@ EOF
 echo ''
 echo -e "\e[1;32m------\e[0m"
 echo -e "\e[1;32mOS Initialization Complete\e[0m"
+echo "Run 'gh auth login --hostname github.com' in WSL, then source ~/.bash_profile."
