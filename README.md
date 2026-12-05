@@ -118,10 +118,11 @@ partial clone. Existing repositories are unchanged unless `--refresh` or
 `--auto-fix` is used. To populate a new repository, run this from its directory:
 
 ```
-git populate
+git sync
 ```
 
 Until then, Git may report the tracked files as deleted. Populate the repository
-before refreshing it. The alias restores the entire repository from `HEAD`,
+before refreshing it. The command restores the entire repository from `HEAD`,
 overwriting staged and working-tree changes. A server that does not support
-partial clones may still send all objects.
+partial clones may still send all objects. `git-sync` populates the
+repository automatically when it finds that its files are not checked out.

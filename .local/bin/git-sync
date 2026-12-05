@@ -19,6 +19,15 @@ default_branch=$(curl -s -H "Authorization: token $token" \
     "https://api.github.com/repos/$owner/$repo" | \
     jq -r '.default_branch')
 
+cd "$(git rev-parse --show-toplevel)"
+
+# Populate repos cloned with --no-checkout: HEAD has files but the index is empty
+if git rev-parse --verify --quiet HEAD > /dev/null \
+    && [[ -n "$(git ls-tree HEAD)" && -z "$(git ls-files)" ]]; then
+    echo "Populating working tree from HEAD"
+    git restore --source=HEAD --staged --worktree :/
+fi
+
 # Checkout default branch and sync
 git checkout "$default_branch"
 git fetch --prune --prune-tags --force
