@@ -21,14 +21,7 @@ default_branch=$(curl -s -H "Authorization: token $token" \
 
 cd "$(git rev-parse --show-toplevel)"
 
-# Populate repos cloned with --no-checkout: HEAD has files but the index is empty
-if git rev-parse --verify --quiet HEAD > /dev/null \
-    && [[ -n "$(git ls-tree HEAD)" && -z "$(git ls-files)" ]]; then
-    echo "Populating working tree from HEAD"
-    git restore --source=HEAD --staged --worktree :/
-fi
-
-# Checkout default branch and sync
+# Checkout also populates --no-checkout clones, fetching missing blobs in bulk.
 git checkout "$default_branch"
 git fetch --prune --prune-tags --force
 git pull --tags origin --rebase

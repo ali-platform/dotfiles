@@ -125,4 +125,4 @@ Until then, Git may report the tracked files as deleted. Populate the repository
 before refreshing it. The command restores the entire repository from `HEAD`,
 overwriting staged and working-tree changes. A server that does not support
 partial clones may still send all objects. `git-sync` populates the
-repository automatically when it finds that its files are not checked out.
+repository automatically during checkout, fetching missing file content in bulk.
