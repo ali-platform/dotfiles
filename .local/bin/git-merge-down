@@ -2,7 +2,7 @@
 set -e
 
 # Promotion order of the well known branches, lowest to highest
-BRANCH_ORDER=(dev release main test uat prep stg prod)
+BRANCH_ORDER=(sandbox dev release main test qa uat prep stg prod)
 
 # Refresh the index so stale stat info is not reported as uncommitted changes
 git status --porcelain >/dev/null 2>&1
